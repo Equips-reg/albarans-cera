@@ -122,6 +122,13 @@
   .ar button { border:1px solid #c9c9c9; background:#fff; border-radius:8px; padding:7px 8px; font-size:13px; font-weight:700; white-space:nowrap; }
   .ar button.incb.actiu { background:var(--vermell); border-color:var(--vermell); color:#fff; }
   .ar button.tip { background:#fff4e5; border-color:#e08a00; }
+  #arLlista .ar { gap:4px; padding:6px; }
+  #arLlista .ar .codi { min-width:0; font-size:16px; letter-spacing:0; }
+  #arLlista .ar input { padding:7px 5px; font-size:14px; }
+  #arLlista .ar button { padding:7px 6px; }
+  .ar .tx { font-size:11px; font-weight:800; padding:3px 5px; border-radius:5px; background:#e8eef8; color:#1d3d7a; white-space:nowrap; }
+  .ar .tx.pul { background:#e9f5ec; color:#1f6b35; }
+  .ar.darrer { box-shadow:0 0 0 2px #2e7d32 inset; }
   .sign { border:1px solid var(--linia); border-radius:10px; padding:10px; margin-bottom:10px; }
   .sign img { display:block; max-width:100%; height:70px; border:1px dashed #c9c9c9; border-radius:6px; margin:6px 0; background:#fff; }
   #pad { width:100%; height:220px; border:1px solid #c9c9c9; border-radius:8px; touch-action:none; background:#fff; }
@@ -160,6 +167,25 @@
     <div id="avisPendents" class="avis" style="display:none"></div>
     <div id="menuTipus"></div>
     <button class="menu-boto elim" id="botoMenuEliminar"><span><b>Eliminar albarà</b><small>Albarans d'aquest telèfon de les últimes 48 hores</small></span></button>
+    <button class="menu-boto" id="botoMenuSignar"><span><b>Signar albarà AIRBOX</b><small>Albarans validats pendents de signar</small></span></button>
+  </section>
+
+  <!-- ===================== v1.8 · SIGNAR UN ALBARÀ AIRBOX VALIDAT ===================== -->
+  <section id="v-signar" class="vista">
+    <div class="targeta" id="llistaSignar"></div>
+    <p class="ajuda">Hi surten els albarans AIRBOX validats sense signar dels últims 30 dies, fets amb qualsevol telèfon. Cal connexió.</p>
+  </section>
+  <section id="v-signa1" class="vista">
+    <div class="targeta">
+      <dl class="resum" id="sigResum"></dl>
+      <button id="sigVeurePDF" class="boto ample" style="margin-top:12px">📄 Veure el PDF</button>
+    </div>
+    <div class="targeta">
+      <h2>Signatures</h2>
+      <p class="ajuda" style="margin-top:0">Signen qui entrega (CERA) i qui rep (AIRBOX). En enviar-lo, el PDF signat substitueix el que hi havia, s'envia per correu a equips.reg@gencat.cat i al Telegram.</p>
+      <div id="sigSign"></div>
+    </div>
+    <button id="sigEnviar" class="boto prim ample">✍ Signar i enviar</button>
   </section>
 
   <!-- ===================== NOU ALBARÀ ===================== -->
@@ -308,6 +334,9 @@
 <dialog id="dlgEliminar">
   <h3 style="margin-top:0">Eliminar l'albarà <span id="elimNum"></span>?</h3>
   <p class="ajuda" id="elimText"></p>
+  <label id="elimRecLabel" style="display:flex;gap:8px;align-items:flex-start;margin:0 0 12px" hidden>
+    <input type="checkbox" id="elimRecuperar" checked style="width:auto;margin-top:3px">
+    <span>Recuperar-lo com a <b>esborrany</b> (amb els mateixos equips) per signar-lo i tornar-lo a validar</span></label>
   <div class="botons">
     <button class="boto" id="elimCancel">Cancel·lar</button>
     <button class="boto prim" id="elimOk">Eliminar</button>
@@ -2058,24 +2087,18 @@ const AIR = {
   },
 
   pintar() {
-    const grups = [['', null, 'Sense tipus: trieu si és espatllera o pulmó'], ['ESP', false, 'Espatlleres per revisar'], ['PUL', false, 'Pulmons per revisar'],
-      ['ESP', true, 'Espatlleres amb <span class="inc">incidència</span>'], ['PUL', true, 'Pulmons amb <span class="inc">incidència</span>']];
-    let html = '';
-    for (const [t, inc, titol] of grups) {
-      // v1.8: a la pantalla, el més recent a dalt (el PDF manté l'ordre de lectura)
-      const idx = this.equips.map((e, i) => i).filter(i => (this.equips[i].tipus || '') === t && (inc === null || !!this.equips[i].inc === inc)).reverse();
-      if (!idx.length) continue;
-      html += `<div class="air-grup">${titol} · ${idx.length}</div>` + idx.map(i => {
-        const e = this.equips[i];
-        return `<div class="ar ${e.inc ? 'inc' : ''} ${e.tipus ? '' : 'sense'}" data-i="${i}">
+    // v1.8: una sola llista, amb el darrer equip llegit a dalt (el PDF manté l'ordre de lectura i els blocs)
+    const html = this.equips.map((e, i) => i).reverse().map((i, k) => {
+      const e = this.equips[i];
+      return `<div class="ar ${e.inc ? 'inc' : ''} ${e.tipus ? '' : 'sense'} ${k === 0 ? 'darrer' : ''}" data-i="${i}">
+          ${e.tipus ? `<span class="tx ${e.tipus === 'PUL' ? 'pul' : ''}">${e.tipus === 'PUL' ? 'PUL' : 'ESP'}</span>` : ''}
           <span class="codi">${esc(e.codi)}</span>
           <input data-camp="serie" value="${esc(e.serie)}" placeholder="Núm. de sèrie" autocapitalize="characters">
-          ${e.tipus ? `<button type="button" class="incb ${e.inc ? 'actiu' : ''}" data-inc>⚠ Incidència</button>`
+          ${e.tipus ? `<button type="button" class="incb ${e.inc ? 'actiu' : ''}" data-inc>⚠ Inc.</button>`
             : `<button type="button" class="tip" data-tip="ESP">Espatllera</button><button type="button" class="tip" data-tip="PUL">Pulmó</button>`}
           <button type="button" data-treure aria-label="Treure">🗑</button>
         </div>`;
-      }).join('');
-    }
+    }).join('');
     $('#arLlista').innerHTML = html || '<p class="ajuda" style="margin:0">Encara no hi ha cap equip.</p>';
     $('#arTotals').textContent = this.equips.length ? `${this.equips.length} equips: ${this.textTotals(this.equips)}` : '';
     $('#arSign').innerHTML = [['entrega', 'Entrega (CERA)'], ['rep', 'Rep (AIRBOX)']].map(([k, t]) => `
@@ -2278,16 +2301,18 @@ function mostrarVista(id) {
   document.querySelectorAll('.vista').forEach(v => v.classList.toggle('activa', v.id === id));
   $('#botoEnrere').hidden = ['v-inici', 'v-registre'].includes(id);
   $('#botoConfig').hidden = id === 'v-registre';
-  const titols = { 'v-inici': 'DGPEIS', 'v-esborranys': 'Esborranys', 'v-eliminar': 'Eliminar albarà', 'v-config': 'Configuració', 'v-registre': "Registre d'aquest telèfon" };
+  const titols = { 'v-inici': 'DGPEIS', 'v-esborranys': 'Esborranys', 'v-eliminar': 'Eliminar albarà', 'v-signar': 'Signar albarà AIRBOX', 'v-signa1': 'Signar albarà AIRBOX', 'v-config': 'Configuració', 'v-registre': "Registre d'aquest telèfon" };
   $('#capSub').textContent = titols[id] || TIPUS[tipusActual].titol;
   window.scrollTo(0, 0);
   if (id === 'v-inici') pintarInici();
   if (id === 'v-eliminar') pintarEliminar();
+  if (id === 'v-signar') SIG.carregar();
   if (id === 'v-config') pintarConfig();
 }
 $('#botoEnrere').addEventListener('click', () => {
   const actual = document.querySelector('.vista.activa')?.id;
   if (actual === 'v-revisio') return mostrarVista('v-nou');
+  if (actual === 'v-signa1') return mostrarVista('v-signar');
   if (actual === 'v-nou' && TIPUS[tipusActual].esborranys) {
     // albarans a parc i AIRBOX: l'esborrany es desa sol
     if (formulariTocat()) { ESB.desar().then(() => toast("L'esborrany queda desat en aquest telèfon.")); }
@@ -2317,6 +2342,105 @@ $('#menuTipus').addEventListener('click', e => {
   obrirTipus(b.dataset.obrir);
 });
 $('#botoMenuEliminar').addEventListener('click', () => mostrarVista('v-eliminar'));
+$('#botoMenuSignar').addEventListener('click', () => mostrarVista('v-signar'));
+
+/* =====================================================================
+   v1.8 · SIGNAR UN ALBARÀ AIRBOX JA VALIDAT («Per signar en paper»)
+   La llista ve del servei (qualsevol telèfon). El PDF es refà amb les signatures i el mateix número.
+   ===================================================================== */
+const SIG = {
+  llista: [], actual: null, sign: null,
+  async carregar() {
+    $('#llistaSignar').innerHTML = '<p class="ajuda" style="margin:0">Carregant…</p>';
+    try {
+      if (!navigator.onLine) throw new Error('Cal connexió per veure els albarans per signar.');
+      const c = CFG.llegir();
+      const resp = await fetch(`${c.url}?accio=perSignar&codiTelefon=${encodeURIComponent(c.codiTel)}&token=${encodeURIComponent(c.token)}`);
+      const r = await resp.json();
+      if (!r.ok) throw new ErrorServei(r.error || 'Error del servei', r.baixa);
+      if (!r.perSignar) throw new Error('El servei de Google encara no té aquesta funció: cal actualitzar-hi el Codi.gs de la v1.8.');
+      this.llista = r.albarans || [];
+      this.pintarLlista();
+    } catch (e) { $('#llistaSignar').innerHTML = `<p class="avis" style="margin:0">⚠ ${esc(missatgeError(e))}</p>`; }
+  },
+  pintarLlista() {
+    $('#llistaSignar').innerHTML = this.llista.length ? '<h2>Pendents de signar</h2>' + this.llista.map(a => `
+      <div class="element">
+        <div class="cap"><span>${esc(a.num)}</span><span class="etiqueta">entrega ${esc(dataCat(a.data))}</span></div>
+        <div class="sub">${esc(a.resum)}</div>
+        <div class="sub">Fet per ${esc(a.autor)} · validat el ${esc(dataCat(a.registrat.slice(0, 10)))} a les ${esc(a.registrat.slice(11, 16))}</div>
+        <div class="botons" style="margin-top:8px"><button class="boto petit prim" data-sig="${esc(a.id)}">✍ Obrir per signar</button></div>
+      </div>`).join('') : '<p class="ajuda" style="margin:0">No hi ha cap albarà AIRBOX pendent de signar.</p>';
+  },
+  obrir(id) {
+    const a = this.llista.find(x => x.id === id);
+    if (!a) return;
+    const equips = (a.equips || []).map(q => {
+      const c = CAT.buscar(q.codi);
+      return { codi: q.codi, serie: q.serie || (c ? c.serie : ''), serieNova: !q.serie && !!(c && c.serie),
+        tipus: /^Pulm/i.test(q.equip) ? 'PUL' : 'ESP', inc: !!q.inc, marca: c ? c.marca : '' };
+    });
+    this.actual = { ...a, tipus: 'air', equips };
+    this.sign = { entrega: { nom: '', img: '' }, rep: { nom: '', img: '' } };
+    $('#sigResum').innerHTML = `<dt>Núm. albarà</dt><dd><b>${esc(a.num)}</b></dd>
+      <dt>Data d'entrega</dt><dd>${esc(dataCat(a.data))}</dd>
+      <dt>Regió d'Emergències</dt><dd>${esc(NOMS_REGIO[a.regio] || a.regio)}</dd>
+      <dt>Total</dt><dd><b>${equips.length}</b> equips: ${esc(AIR.textTotals(equips))}</dd>
+      <dt>Fet per</dt><dd>${esc(a.autor)}</dd>`;
+    this.pintarSign();
+    mostrarVista('v-signa1');
+  },
+  pintarSign() {
+    $('#sigSign').innerHTML = [['entrega', 'Entrega (CERA)'], ['rep', 'Rep (AIRBOX)']].map(([k, t]) => `
+      <div class="sign">
+        <label class="camp" style="margin-bottom:6px"><span>${t} · nom</span><input data-sgnom="${k}" value="${esc(this.sign[k].nom)}"></label>
+        ${this.sign[k].img ? `<img src="${this.sign[k].img}" alt="Signatura">` : ''}
+        <div class="botons"><button type="button" class="boto petit ${this.sign[k].img ? '' : 'prim'}" data-sgsignar="${k}">✍ ${this.sign[k].img ? 'Tornar a signar' : 'Signar'}</button></div>
+      </div>`).join('');
+  },
+  albara() {
+    const s = this.sign, a = this.actual;
+    return { ...a, regioNom: NOMS_REGIO[a.regio] || a.regio,
+      signatures: { entrega: { ...s.entrega, nom: s.entrega.nom.trim() }, rep: { ...s.rep, nom: s.rep.nom.trim() } } };
+  },
+  pdf() { return pdfAirbox(this.albara()).output('blob'); },
+  async enviar() {
+    const a = this.albara(), s = a.signatures;
+    if (!s.entrega.img && !s.rep.img) { avisar('Encara no hi ha cap signatura.'); return; }
+    for (const k of ['entrega', 'rep']) if (s[k].img && !s[k].nom) { avisar(`Falta el nom de qui signa (${k === 'entrega' ? 'entrega' : 'rep'}).`); return; }
+    if (!(s.entrega.img && s.rep.img) && !confirm(`Només hi ha la signatura de ${s.entrega.img ? 'qui entrega' : 'qui rep'}. Voleu enviar-lo igualment?`)) return;
+    if (!navigator.onLine) { avisar('Cal connexió per enviar l\'albarà signat.'); return; }
+    const b = $('#sigEnviar'); b.disabled = true; b.textContent = 'Enviant…';
+    try {
+      const blob = this.pdf();
+      const series = {}; a.equips.forEach(e => { if (e.serieNova) series[e.codi] = e.serie; });
+      const r = await Servei.post({ accio: 'signar', id: a.id, pdf: await blobABase64(blob),
+        nomFitxer: AIR.nomFitxer(a).replace(/_AIR\.pdf$/, '_AIR_signat.pdf'),
+        signatures: { entrega: { nom: s.entrega.nom }, rep: { nom: s.rep.nom } }, series });
+      avisar(`✓ Albarà ${a.num} signat.\n\nEl PDF signat és al Drive i al Telegram` +
+        (/^enviat/.test(r.correu || '') ? ` i s'ha enviat per correu a ${CORREU_PETICIO}.` : `, però ⚠ el correu no s'ha pogut enviar${r.correu ? ' (' + r.correu + ')' : ''}. Aviseu el coordinador.`));
+      this.actual = null; mostrarVista('v-signar');
+    } catch (e) { avisar("No s'ha pogut enviar: " + missatgeError(e)); }
+    finally { b.disabled = false; b.textContent = '✍ Signar i enviar'; }
+  }
+};
+$('#llistaSignar').addEventListener('click', e => { const b = e.target.closest('[data-sig]'); if (b) SIG.obrir(b.dataset.sig); });
+$('#sigSign').addEventListener('input', e => { if (e.target.dataset.sgnom) SIG.sign[e.target.dataset.sgnom].nom = e.target.value; });
+$('#sigSign').addEventListener('click', e => {
+  const b = e.target.closest('[data-sgsignar]');
+  if (!b) return;
+  const k = b.dataset.sgsignar;
+  PAD.obrir(k === 'entrega' ? 'Signatura de qui entrega (CERA)' : "Signatura de qui rep (AIRBOX)", img => { SIG.sign[k].img = img; SIG.pintarSign(); });
+});
+$('#sigVeurePDF').addEventListener('click', () => {
+  try {
+    const blob = SIG.pdf(), url = URL.createObjectURL(blob);
+    const w = window.open(url, '_blank');
+    if (!w) descarregarBlob(blob, AIR.nomFitxer(SIG.actual));
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { avisar("No s'ha pogut generar el PDF: " + missatgeError(e)); }
+});
+$('#sigEnviar').addEventListener('click', () => SIG.enviar());
 
 /* =====================================================================
    REGISTRE DEL TELÈFON
@@ -2391,6 +2515,10 @@ $('#botoConfirmar').addEventListener('click', async () => {
   if (!esborrany) return;
   const buit = !fotos.length && !TIPUS[esborrany.tipus].propi && TIPUS[esborrany.tipus].camps.every(c => ['data', 'regio'].includes(c.id) || !esborrany[c.id]);
   if (buit && !confirm("L'albarà no té cap dada. Voleu enviar-lo igualment?")) return;
+  // v1.8: un albarà AIRBOX validat ja no es pot signar a la pantalla
+  if (esborrany.tipus === 'air' && !esborrany.signatDigital && !confirm("Aquest albarà AIRBOX no està signat a la pantalla.\n\n" +
+    "Si s'ha de signar al telèfon quan vingui l'operari d'AIRBOX, NO el valideu ara: premeu «Cancel·la» i queda desat com a esborrany " +
+    "(per imprimir-lo, «📤 Compartir esborrany»). Un cop validat ja no es pot signar.\n\nValidar-lo ara per signar-lo en paper?")) return;
   const b = $('#botoConfirmar'); b.disabled = true;
   try {
     const a = {
@@ -2463,6 +2591,9 @@ $('#llistaElim').addEventListener('click', e => {
     ? "Encara no s'ha enviat: s'esborrarà del telèfon i no arribarà enlloc."
     : "S'esborrarà del registre de Google, el PDF anirà a la paperera del Drive i s'esborrarà el missatge de Telegram." +
       (TIPUS[perEliminar.tipus]?.correu?.(perEliminar) ? ` Com que ja s'ha enviat per correu, s'enviarà un correu d'ANUL·LACIÓ a ${CORREU_PETICIO}.` : '');
+  // v1.8: un albarà AIRBOX validat es pot recuperar com a esborrany (p. ex. per signar-lo a la pantalla)
+  $('#elimRecLabel').hidden = !(perEliminar.tipus === 'air' && (perEliminar.equips || []).length);
+  $('#elimRecuperar').checked = true;
   $('#dlgEliminar').showModal();
 });
 $('#elimCancel').addEventListener('click', () => $('#dlgEliminar').close());
@@ -2474,7 +2605,16 @@ $('#elimOk').addEventListener('click', async () => {
       await Servei.eliminar(perEliminar.id);
     }
     await BD.esborrar(perEliminar.id);
+    let recuperat = false;
+    if (!$('#elimRecLabel').hidden && $('#elimRecuperar').checked) {
+      const a = perEliminar, ara = new Date().toISOString();
+      const estat = { data: a.data, regio: a.regio, sign: { entrega: { nom: '', img: '' }, rep: { nom: '', img: '' } },
+        equips: (a.equips || []).map(e => ({ codi: e.codi, serie: e.serie || '', tipus: e.tipus || '', marca: e.marca || '', inc: !!e.inc })) };
+      await BD.esbDesar({ id: uid(), tipus: 'air', creat: ara, modificat: ara, tg: [], estat, desc: AIR.descripcio(estat) });
+      recuperat = true;
+    }
     $('#dlgEliminar').close(); pintarEliminar();
+    if (recuperat) avisar("L'albarà s'ha recuperat com a esborrany. El trobareu a «Entrega a AIRBOX»: obriu-lo, signeu-lo i valideu-lo.");
   } catch (err) { avisar("No s'ha pogut eliminar: " + err.message); }
   finally { b.disabled = false; }
 });
