@@ -271,7 +271,7 @@
       <p class="ajuda" style="margin-top:0" id="infoCataleg"></p>
       <button id="botoActCataleg" class="boto ample">Actualitzar el catàleg</button>
     </div>
-    <p class="ajuda" style="text-align:center">Albarans CERA · v1.7 (prova)</p>
+    <p class="ajuda" style="text-align:center">Albarans CERA · v1.8 (prova)</p>
   </section>
 </main>
 
@@ -1300,34 +1300,36 @@ function interpretarExt(text, base) {
 
   /* ---------- 03 · Albarà d'entrega de material al Proveïdor Extern (AIRBOX) ----------
      Espatlleres i pulmons (les caputxes tindran un albarà propi).
-     Disposició normal: col. 1 espatlleres per revisar (25), col. 2 pulmons per revisar (25),
-     col. 3 incidències (5 + 5) i signatures.
-     S'ajusta sol: si les incidències no caben a la col. 3, el bloc d'incidències d'aquell equip
-     passa a sota del seu bloc «per revisar» i les files s'estrenyen. Si encara no hi cap, més fulls. */
-  const Y0_AIR = 56.5, Y1_AIR = 177.5, H_AIR = 4.6, H_MIN_AIR = 3.8;
+     v1.8: 5 columnes estretes perquè tot càpiga en un full:
+       col. 1-2 espatlleres per revisar (1-25 | 26-50), col. 3-4 pulmons per revisar (1-25 | 26-50),
+       col. 5 incidències (5 + 5) i signatures.
+     S'ajusta sol: si les incidències no caben a la col. 5 i un equip té 25 o menys per revisar,
+     les seves incidències passen a la seva 2a columna. Si encara no hi cap, més fulls. */
+  const Y0_AIR = 56.5, Y1_AIR = 177.5, H_AIR = 4.6, REV_COL = 25;
+  const W_AIR = 46, GAP_AIR = 3.5;
+  const XS_AIR = [0, 1, 2, 3].map(i => ESQ + i * (W_AIR + GAP_AIR));
+  const X5_AIR = ESQ + 4 * (W_AIR + GAP_AIR), W5_AIR = DRE - X5_AIR;
   function plaAirbox(n) {
-    const alt = Y1_AIR - Y0_AIR;
-    const altSign = 7 + 5.5 + 38;                       // títol + text + 2 caselles de signatura
-    const cap3 = Math.floor((alt - altSign - 6 - 9.5 - 6) / H_AIR);   // files d'incidència a la col. 3 (= 10)
-    const pla = { ESP: { baix: false, rev: Math.max(n.ESP_REV, 25), inc: 0 }, PUL: { baix: false, rev: Math.max(n.PUL_REV, 25), inc: 0 } };
+    if (n.ESP_REV > 2 * REV_COL || n.PUL_REV > 2 * REV_COL) return null;
+    const alt = Y1_AIR - Y0_AIR, altSign = 7 + 5.5 + 38;
+    const cap5 = Math.floor((alt - altSign - 6 - 9.5 - 6) / H_AIR);   // files d'incidència a la col. 5 (= 10)
+    const pla = { ESP: { baix: false }, PUL: { baix: false } };
     let e = n.ESP_INC, p = n.PUL_INC;
-    const moure = t => { pla[t].baix = true; if (t === 'ESP') e = -1; else p = -1; };
-    while (Math.max(e, 0) + Math.max(p, 0) > cap3) moure(e >= p ? 'ESP' : 'PUL');
-    // files a la col. 3: mínim 5 per bloc si hi caben
+    // les incidències d'un equip poden anar a la seva 2a columna, a sota de les files 26-50 que faci servir
+    const maxCol2 = Math.floor((alt - 6 - 9.5 - 6) / H_AIR);                  // files de la 2a columna si hi ha 2 taules (= 21)
+    const espai = t => n[t + '_REV'] <= REV_COL ? REV_COL : maxCol2 - (n[t + '_REV'] - REV_COL);
+    const caben = t => Math.max(n[t + '_INC'], 5) <= espai(t);
+    while (Math.max(e, 0) + Math.max(p, 0) > cap5) {
+      const ordre = e >= p ? ['ESP', 'PUL'] : ['PUL', 'ESP'];
+      const t = ordre.find(k => (k === 'ESP' ? e : p) >= 0 && caben(k));
+      if (!t) return null;                                                    // no hi cap en un full
+      pla[t].baix = true; if (t === 'ESP') e = -1; else p = -1;
+    }
     const quedenE = e >= 0, quedenP = p >= 0;
     let fe = quedenE ? Math.max(e, 5) : 0, fp = quedenP ? Math.max(p, 5) : 0;
-    if (quedenE && !quedenP) fe = Math.max(e, cap3 - 1); if (quedenP && !quedenE) fp = Math.max(p, cap3 - 1);
-    while (fe + fp > cap3) { if (fe > e && fe >= fp) fe--; else if (fp > p) fp--; else fe--; }
-    pla.ESP.inc3 = fe; pla.PUL.inc3 = fp;
-    // columnes amb el bloc d'incidències a sota: total ~25 files, alçada de fila ajustada
-    for (const t of ['ESP', 'PUL']) {
-      const q = pla[t]; q.h = H_AIR;
-      if (!q.baix) continue;
-      const nr = n[t + '_REV'], ni = n[t + '_INC'];
-      q.inc = ni; q.rev = Math.max(nr, 25 - ni, 1);
-      q.h = Math.min(H_AIR, (alt - 6 - 9.5 - 6) / (q.rev + q.inc));
-      if (q.h < H_MIN_AIR) return null;                 // no hi cap en un full
-    }
+    if (quedenE && !quedenP) fe = Math.max(e, cap5 - 1); if (quedenP && !quedenE) fp = Math.max(p, cap5 - 1);
+    while (fe + fp > cap5) { if (fe > e && fe >= fp) fe--; else if (fp > p) fp--; else fe--; }
+    pla.ESP.inc5 = fe; pla.PUL.inc5 = fp;
     return pla;
   }
   function pdfAirbox(a) {
@@ -1335,18 +1337,18 @@ function interpretarExt(text, base) {
     const eq = a.equips || [];
     const de = b => eq.filter(e => e.bloc === b);
     const n = { ESP_REV: de('ESP_REV').length, PUL_REV: de('PUL_REV').length, ESP_INC: de('ESP_INC').length, PUL_INC: de('PUL_INC').length };
-    // si no hi cap en un full: fulls amb la disposició fixa 25 / 25 / 5 / 5
     let fulls = [];
     const pla1 = plaAirbox(n);
-    if (pla1 && n.ESP_REV <= 25 && n.PUL_REV <= 25) fulls = [{ pla: pla1, tros: b => de(b) }];
-    else {
-      const capF = { ESP_REV: 25, PUL_REV: 25, ESP_INC: 5, PUL_INC: 5 };
+    if (pla1) fulls = [{ pla: pla1, tros: b => de(b) }];
+    else {   // més d'un full: disposició fixa 50 / 50 / 5 / 5 per full
+      const capF = { ESP_REV: 2 * REV_COL, PUL_REV: 2 * REV_COL, ESP_INC: 5, PUL_INC: 5 };
       const nf = Math.max(1, ...Object.keys(capF).map(b => Math.ceil(n[b] / capF[b])));
-      for (let k = 0; k < nf; k++) fulls.push({ pla: plaAirbox({ ESP_REV: 0, PUL_REV: 0, ESP_INC: 0, PUL_INC: 0 }), tros: b => de(b).slice(k * capF[b], (k + 1) * capF[b]), k, capF });
+      for (let k = 0; k < nf; k++) fulls.push({ pla: { ESP: { baix: false, inc5: 5 }, PUL: { baix: false, inc5: 5 } },
+        tros: b => de(b).slice(k * capF[b], (k + 1) * capF[b]), k, capF });
     }
-    const wB = 86, gap = 4.5, xs = [15, 15 + wB + gap, 15 + 2 * (wB + gap)];
-    const cols = h => [['#', 7, '#'], ['Codi de barres', 35, 'codi', { mida: 10.5 }], ['Número de sèrie', wB - 42, 'serie', { mida: 10.5 }]];
-    const sub = (b, inc) => { const m = n[b], t = ` · ${m} equip${m === 1 ? '' : 's'}`; return inc ? [['amb ', 0], ['incidència', 1], [t, 0]] : 'per revisar' + t; };
+    const cols = w => { const wc = w > 50 ? 25 : 17; const ample = w > 50; return [['#', 6, '#'], [ample ? 'Codi de barres' : 'Codi barres', wc, 'codi', { mida: 10 }], [ample ? 'Número de sèrie' : 'Núm. de sèrie', w - 6 - wc, 'serie', { mida: 10 }]]; };
+    const sub = (b, inc, estret) => { const m = n[b], t = estret ? ` · ${m}` : ` · ${m} equip${m === 1 ? '' : 's'}`;
+      return inc ? [[estret ? '' : 'amb ', 0], ['incidència', 1], [t, 0]] : 'per revisar' + t; };
     fulls.forEach((F, idx) => {
       if (idx) doc.addPage();
       const { pla } = F, primer = b => F.capF ? F.k * F.capF[b] + 1 : 1;
@@ -1359,41 +1361,46 @@ function interpretarExt(text, base) {
         doc.text(`${n.ESP_REV + n.ESP_INC} espatlleres · ${n.PUL_REV + n.PUL_INC} pulmons`, 280, 45.5, { align: 'right' });
       }
       const nomT = { ESP: 'Espatlleres', PUL: 'Pulmons' };
-      // columnes 1 i 2
+      // columnes 1-2 (espatlleres) i 3-4 (pulmons) per revisar
       ['ESP', 'PUL'].forEach((t, c) => {
-        const q = pla[t], x = xs[c];
-        const fr = F.capF ? F.capF[t + '_REV'] : q.rev;
-        seccio(doc, x, Y0_AIR - 2.5, nomT[t], sub(t + '_REV'));
-        let y = taula(doc, x, Y0_AIR, cols(q.h), F.tros(t + '_REV'), fr, primer(t + '_REV'), q.h);
-        if (q.baix && !F.capF) {
-          seccio(doc, x, y + 7, nomT[t], sub(t + '_INC', 1));
-          taula(doc, x, y + 9.5, cols(q.h), F.tros(t + '_INC'), q.inc, 1, q.h);
-        }
+        const x1 = XS_AIR[2 * c], x2 = XS_AIR[2 * c + 1], rev = F.tros(t + '_REV'), p0 = primer(t + '_REV');
+        seccio(doc, x1, Y0_AIR - 2.5, nomT[t], sub(t + '_REV'));
+        taula(doc, x1, Y0_AIR, cols(W_AIR), rev.slice(0, REV_COL), REV_COL, p0, H_AIR);
+        if (pla[t].baix && !F.capF) {
+          const inc = F.tros(t + '_INC'), k = Math.max(inc.length, 5);
+          if (rev.length <= REV_COL) {          // tota la 2a columna per a les incidències
+            seccio(doc, x2, Y0_AIR - 2.5, nomT[t], sub(t + '_INC', 1, true));
+            taula(doc, x2, Y0_AIR, cols(W_AIR), inc, k, 1, H_AIR);
+          } else {                              // files 26-… i, a sota, les incidències
+            const fr = Math.floor((Y1_AIR - Y0_AIR - 6 - 9.5 - 6) / H_AIR) - k;
+            const y2 = taula(doc, x2, Y0_AIR, cols(W_AIR), rev.slice(REV_COL), fr, p0 + REV_COL, H_AIR);
+            seccio(doc, x2, y2 + 7, nomT[t], sub(t + '_INC', 1, true));
+            taula(doc, x2, y2 + 9.5, cols(W_AIR), inc, k, 1, H_AIR);
+          }
+        } else taula(doc, x2, Y0_AIR, cols(W_AIR), rev.slice(REV_COL), REV_COL, p0 + REV_COL, H_AIR);
       });
-      // columna 3: incidències que hi caben + signatures
-      const x3 = xs[2];
+      // columna 5: incidències que hi caben + signatures
       let y = Y0_AIR - 9.5;
       ['ESP', 'PUL'].forEach(t => {
-        const q = pla[t];
-        const files = F.capF ? F.capF[t + '_INC'] : q.inc3;
-        if (!F.capF && (q.baix || !files)) return;
-        seccio(doc, x3, y + 7, nomT[t], sub(t + '_INC', 1));
-        y = taula(doc, x3, y + 9.5, cols(H_AIR), F.tros(t + '_INC'), files, primer(t + '_INC'), H_AIR);
+        const q = pla[t], files = q.inc5;
+        if (q.baix || !files) return;
+        seccio(doc, X5_AIR, y + 7, nomT[t], sub(t + '_INC', 1));
+        y = taula(doc, X5_AIR, y + 9.5, cols(W5_AIR), F.tros(t + '_INC'), files, primer(t + '_INC'), H_AIR);
       });
       if (idx === fulls.length - 1) {
         const ys = Math.max(y + 7, Y1_AIR - 43.5);
-        seccio(doc, x3, ys, 'Signatures');
-        etiqueta(doc, x3, ys + 3.6, "Han comprovat que l'albarà coincideix amb el material");
-        const s = a.signatures || {};
+        seccio(doc, X5_AIR, ys, 'Signatures');
+        etiqueta(doc, X5_AIR, ys + 3.6, "Han comprovat que l'albarà coincideix amb el material");
+        const s = a.signatures || {}, wNom = 29;
         [['Entrega (CERA) · nom', s.entrega], ['Rep (AIRBOX) · nom', s.rep]].forEach(([e, v], k) => {
-          const yy = ys + 5.5 + k * 19, xd = x3 + 38;
-          doc.setDrawColor(NEGRE); doc.setLineWidth(0.3); doc.rect(x3, yy, wB, 19);
+          const yy = ys + 5.5 + k * 19, xd = X5_AIR + wNom;
+          doc.setDrawColor(NEGRE); doc.setLineWidth(0.3); doc.rect(X5_AIR, yy, W5_AIR, 19);
           doc.line(xd, yy, xd, yy + 19);
-          etiqueta(doc, x3 + 2, yy + 3.3, e);
+          etiqueta(doc, X5_AIR + 2, yy + 3.3, e);
           etiqueta(doc, xd + 2, yy + 3.3, 'Signatura');
-          if (v && v.nom) { doc.setFont('helvetica', 'bold'); doc.setTextColor(NEGRE); doc.setFontSize(11);
-            doc.splitTextToSize(v.nom, 34).slice(0, 2).forEach((l, i) => doc.text(l, x3 + 2, yy + 10.5 + i * 5)); }
-          if (v && v.img) signatura(doc, xd + 3, yy + 4.3, 43, 13.5, v.img);
+          if (v && v.nom) { doc.setFont('helvetica', 'bold'); doc.setTextColor(NEGRE); doc.setFontSize(10);
+            doc.splitTextToSize(v.nom, wNom - 4).slice(0, 2).forEach((l, i) => doc.text(l, X5_AIR + 2, yy + 10.5 + i * 4.6)); }
+          if (v && v.img) signatura(doc, xd + 2, yy + 4.3, W5_AIR - wNom - 4, 13.5, v.img);
         });
       }
       peu(doc, [['Recordeu ', 0], ['TRAÇAR', 1], [' la ubicació ', 0], ['Proveïdor Extern (AIRBOX)', 1], [' abans de la recollida.', 0]], a, fulls.length > 1 ? `Full ${idx + 1} de ${fulls.length}` : '');
@@ -1521,7 +1528,22 @@ const CAT = {
     for (const [k, serie, tipus, marca] of r.items) items[normCodi(k)] = [serie, tipus, marca];
     this.dades = { versio: r.versio, items, n: r.items.length, data: new Date().toISOString() };
     try { localStorage.setItem('cataleg', JSON.stringify(this.dades)); } catch (e) { console.warn('cataleg', e); }
+    try { AIR.completar(true); PARC.completar(true); } catch (e) { console.warn('completar', e); }   // v1.7.1
     return true;
+  },
+  // v1.7.1: si el telèfon encara no té el catàleg, ho avisa (un sol cop) i el prova de descarregar
+  avisat: false,
+  comprovar() {
+    if (this.dades?.n) return true;
+    if (!this.avisat) {
+      this.avisat = true;
+      avisar("Aquest telèfon encara no té el catàleg d'equips: els codis no trobaran el número de sèrie ni la marca.\n\n" +
+        "S'està descarregant ara (cal connexió). També el podeu descarregar a ⚙ → «Actualitzar el catàleg». " +
+        "Quan arribi, els números de sèrie dels equips ja afegits s'ompliran sols.");
+      this.actualitzar(true).then(ok => ok && toast(`✓ Catàleg descarregat (${this.dades.n} equips)`))
+        .catch(e => avisar("⚠ No s'ha pogut descarregar el catàleg: " + missatgeError(e)));
+    }
+    return false;
   },
   buscar(codi) {
     const k = normCodi(codi), x = k && this.dades?.items?.[k];
@@ -1743,7 +1765,19 @@ const PARC = {
   parc() { const s = $('#f-lloc').value; return s === LLOC_ALTRES ? $('#f-llocAltres').value.trim() : s; },
   netejar() { this.files = []; $('#f-data').value = avui(); this.omplirParcs(''); this.pintar(); },
   estat() { return { data: $('#f-data').value, parc: this.parc(), files: JSON.parse(JSON.stringify(this.files)) }; },
-  carregar(e) { $('#f-data').value = e.data || avui(); this.omplirParcs(e.parc || ''); this.files = e.files || []; this.pintar(); },
+  carregar(e) { $('#f-data').value = e.data || avui(); this.omplirParcs(e.parc || ''); this.files = e.files || []; this.completar(false); this.pintar(); },
+  // v1.7.1: omple amb el catàleg l'equip i el número de sèrie que faltin
+  completar(repintar) {
+    let canvis = 0;
+    for (const f of this.files) for (const k of ['retirar', 'nou']) {
+      const p = f[k], c = p && p.codi && CAT.buscar(p.codi);
+      if (!c) continue;
+      if (!p.serie && c.serie) { p.serie = c.serie; canvis++; }
+      if (!p.equip && c.equip) { p.equip = c.equip; p.autoEquip = true; canvis++; }
+    }
+    if (canvis && repintar && tipusActual === 'parc' && $('#pfTotals')) { this.pintar(); toast("✓ S'han completat els equips amb el catàleg"); }
+    return canvis;
+  },
   tocat() { return this.files.some(f => f.retirar.codi || f.nou.codi || f.retirar.equip || f.nou.equip) || !!this.parc(); },
   descripcio(e) {
     const ff = (e.files || []).filter(f => f.retirar.codi || f.nou.codi || f.retirar.equip || f.nou.equip);
@@ -1789,6 +1823,7 @@ const PARC = {
   posarCodi(i, k, valor) {
     const codi = normCodi(valor), p = this.files[i][k];
     p.codi = codi;
+    if (codi) CAT.comprovar();
     const c = CAT.buscar(codi);
     if (c) { p.equip = c.equip; p.serie = c.serie; } else { p.serie = ''; if (p.autoEquip) p.equip = ''; }
     p.autoEquip = !!c;
@@ -1991,7 +2026,21 @@ const AIR = {
   carregar(e) {
     $('#f-data').value = e.data || avui(); if (REGIONS[e.regio]) $('#f-regio').value = e.regio;
     this.equips = e.equips || []; this.sign = e.sign || { entrega: { nom: '', img: '' }, rep: { nom: '', img: '' } };
+    this.completar(false);
     this.pintar();
+  },
+  // v1.7.1: omple amb el catàleg el número de sèrie, el tipus i la marca que faltin (p. ex. equips afegits sense catàleg)
+  completar(repintar) {
+    let canvis = 0;
+    for (const e of this.equips) {
+      const c = CAT.buscar(e.codi);
+      if (!c) continue;
+      if (!e.serie && c.serie) { e.serie = c.serie; canvis++; }
+      if (!e.marca && c.marca) { e.marca = c.marca; canvis++; }
+      if (!e.tipus && ['Espatllera', 'Pulmó'].includes(c.tipus)) { e.tipus = c.tipus === 'Espatllera' ? 'ESP' : 'PUL'; canvis++; }
+    }
+    if (canvis && repintar && tipusActual === 'air' && $('#arLlista')) { this.pintar(); toast("✓ S'han completat els equips amb el catàleg"); }
+    return canvis;
   },
   tocat() { return this.equips.length > 0 || !!(this.sign.entrega.img || this.sign.rep.img); },
   comptar(ll) {
@@ -2013,7 +2062,8 @@ const AIR = {
       ['ESP', true, 'Espatlleres amb <span class="inc">incidència</span>'], ['PUL', true, 'Pulmons amb <span class="inc">incidència</span>']];
     let html = '';
     for (const [t, inc, titol] of grups) {
-      const idx = this.equips.map((e, i) => i).filter(i => (this.equips[i].tipus || '') === t && (inc === null || !!this.equips[i].inc === inc));
+      // v1.8: a la pantalla, el més recent a dalt (el PDF manté l'ordre de lectura)
+      const idx = this.equips.map((e, i) => i).filter(i => (this.equips[i].tipus || '') === t && (inc === null || !!this.equips[i].inc === inc)).reverse();
       if (!idx.length) continue;
       html += `<div class="air-grup">${titol} · ${idx.length}</div>` + idx.map(i => {
         const e = this.equips[i];
@@ -2041,6 +2091,7 @@ const AIR = {
     const codi = normCodi(valor);
     if (!codi) return '';
     if (this.equips.some(e => e.codi === codi)) { const m = `${codi} ja hi és`; toast(m); return '⚠ ' + m; }
+    CAT.comprovar();
     const c = CAT.buscar(codi);
     if (c && c.tipus === 'Caputxa') { const m = `${codi} és una caputxa: les caputxes AIRBOX van en un altre albarà`; avisar(m); return '⚠ ' + m; }
     if (c && c.tipus && !['Espatllera', 'Pulmó'].includes(c.tipus)) { const m = `${codi} és ${c.tipus.toLowerCase()}: aquest albarà només és per a espatlleres i pulmons`; avisar(m); return '⚠ ' + m; }
@@ -2286,6 +2337,9 @@ $('#botoRegistrar').addEventListener('click', async () => {
       hashClau: await hashText(dades.clau) });
     avisar(`Telèfon registrat amb el codi ${r.codi}.`);
     mostrarVista('v-inici');
+    // v1.7.1: abans el catàleg no es descarregava fins que es tornava a obrir l'aplicació
+    CAT.actualitzar(true).then(ok => ok && toast(`✓ Catàleg descarregat (${CAT.dades.n} equips)`))
+      .catch(e => avisar("⚠ No s'ha pogut descarregar el catàleg d'equips: " + missatgeError(e) + "\nFeu-ho a ⚙ → «Actualitzar el catàleg»."));
   } catch (e) { $('#regEstat').textContent = "⚠ No s'ha pogut registrar: " + missatgeError(e); }
   finally { b.disabled = false; }
 });
