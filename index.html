@@ -296,7 +296,7 @@
       <div class="fila" style="margin-top:8px"><input id="clauAdmin" type="password" placeholder="Contrasenya de l'administrador" autocomplete="off"><button id="obrirAdmin" class="boto">Obrir</button></div>
     </div>
     <div id="cfgPanell" hidden></div>
-    <p class="ajuda" style="text-align:center">Albarans CERA · v2.0 (prova)</p>
+    <p class="ajuda" style="text-align:center">Albarans CERA · v2.0.1 (prova)</p>
   </section>
 </main>
 
@@ -953,6 +953,24 @@ function nomTipusExt(e, llarg) {
   const n = TIPUS_EXT[e.tipus] || '';
   return llarg && e.tipus === 'ALT' && e.altres ? `${n} (${e.altres})` : n;
 }
+// v2.0.1: tipus d'extintor a partir de la descripció del catàleg (Màximo): «ABC 6Kgs» → Pols 6 kg; «CO2 5Kgs» → CO₂…
+function tipusExtDeDesc(desc) {
+  const n = norm(desc || '');
+  if (!n) return null;
+  if (/co ?2/.test(n)) return { tipus: 'CO2', altres: '' };
+  if (/abc|pols/.test(n) && /(^|[^0-9])6 ?k/.test(n)) return { tipus: 'P6', altres: '' };
+  if (/abc|pols/.test(n) && /(^|[^0-9])9 ?k/.test(n)) return { tipus: 'P9', altres: '' };
+  return { tipus: 'ALT', altres: desc };
+}
+/** Omple el número de sèrie i el tipus d'un extintor amb el catàleg (només els camps buits). Retorna true si l'ha trobat. */
+function completarExtintor(f) {
+  const c = f && f.codi && CAT.buscar(f.codi);
+  if (!c || c.tipus !== 'Extintor') return false;
+  f.codi = c.codi;
+  if (!f.serie && c.serie) f.serie = c.serie;
+  if (!f.tipus) { const t = tipusExtDeDesc(c.marca); if (t) { f.tipus = t.tipus; f.altres = t.altres; } }
+  return true;
+}
 function comptarExt(llista) {
   const c = { CO2: 0, P6: 0, P9: 0, ALT: 0 };
   for (const e of llista || []) if (c[e.tipus] !== undefined) c[e.tipus]++;
@@ -1133,7 +1151,10 @@ $('#camps').addEventListener('input', e => {
 $('#camps').addEventListener('change', e => {
   if (TIPUS[tipusActual].form?.() !== EXT) return;
   const camp = e.target.dataset?.camp, fila = e.target.closest('[data-i]');
-  if (fila && (camp === 'serie' || camp === 'codi')) { const v = netejarCodi(e.target.value); e.target.value = v; EXT.files[+fila.dataset.i][camp] = v; }
+  if (fila && (camp === 'serie' || camp === 'codi')) {
+    const v = netejarCodi(e.target.value); e.target.value = v; EXT.files[+fila.dataset.i][camp] = v;
+    if (camp === 'codi' && v && completarExtintor(EXT.files[+fila.dataset.i])) { EXT.pintar(); toast('✓ Trobat al catàleg'); }
+  }
   if (e.target.id === 'f-regio') EXT.omplirLlocs('');
   if (e.target.id === 'f-lloc') { $('#campLlocAltres').hidden = e.target.value !== LLOC_ALTRES; if (e.target.value === LLOC_ALTRES) $('#f-llocAltres').focus(); }
 });
@@ -1147,9 +1168,14 @@ $('#camps').addEventListener('click', e => {
     if ((f.serie || f.codi || f.tipus) && !confirm(`Voleu treure l'extintor ${i + 1}${f.serie ? ' (' + f.serie + ')' : ''}?`)) return;
     EXT.files.splice(i, 1); EXT.pintar();
   }
-  if (bsc && i >= 0) escanejar(v => { EXT.files[i][bsc.dataset.scanext] = netejarCodi(v); EXT.pintar(); });
+  if (bsc && i >= 0) escanejar(v => { EXT.files[i][bsc.dataset.scanext] = netejarCodi(v); if (bsc.dataset.scanext === 'codi') completarExtintor(EXT.files[i]); EXT.pintar(); });
   if (e.target.id === 'extAfegir') { const n = EXT.afegir(); document.querySelectorAll('#extFiles [data-camp="serie"]')[n]?.focus(); }
-  if (e.target.id === 'extEscanejar') escanejar(v => { EXT.afegir({ codi: netejarCodi(v) }); });
+  if (e.target.id === 'extEscanejar') escanejar(v => {
+    const f = { codi: netejarCodi(v), serie: '', tipus: '', altres: '' };
+    if (completarExtintor(f) && EXT.files.some(x => x.codi === f.codi)) { avisar(`L'extintor ${f.codi} ja hi és.`); return; }
+    EXT.afegir(f);
+    if (!CAT.buscar(f.codi)) toast("No és al catàleg: escriviu el número de sèrie i el tipus");
+  });
 });
 
 /* ---------- interpretació del dictat d'extintors ---------- */
