@@ -296,7 +296,7 @@
       <div class="fila" style="margin-top:8px"><input id="clauAdmin" type="password" placeholder="Contrasenya de l'administrador" autocomplete="off"><button id="obrirAdmin" class="boto">Obrir</button></div>
     </div>
     <div id="cfgPanell" hidden></div>
-    <p class="ajuda" style="text-align:center">Albarans CERA · v2.0.1 (prova)</p>
+    <p class="ajuda" style="text-align:center">Albarans CERA · v2.0.2 (prova)</p>
   </section>
 </main>
 
@@ -500,7 +500,8 @@ const CR = {
     return (PARCS[normRegio(regio)] || '').split('|').filter(Boolean);
   },
   cera() { return this.dades?.cera?.lloc || 'CERA'; },
-  prov() { return this.dades?.prov?.air || 'AIRBOX'; }
+  prov() { return this.dades?.prov?.air || 'AIRBOX'; },
+  provExt() { return this.dades?.prov?.ext || "l'empresa de manteniment"; }
 };
 const tipusPerCodi = codi => Object.keys(TIPUS).find(k => TIPUS[k].codi === codi);
 
@@ -1605,11 +1606,16 @@ function interpretarExt(text, base) {
         [['Total CO2', c.CO2], ['Total pols 6 kg', c.P6], ['Total pols 9 kg', c.P9], ['Total altres', c.ALT], ['Total extintors', ll.length]]
           .forEach(([e, v], k) => casella(doc, 15 + k * tw, ty, tw, 10, e, String(v), { centre: true, mida: 13 }));
         doc.setLineWidth(0.8); doc.rect(15 + 4 * tw, ty, tw, 10); doc.setLineWidth(0.3);
-        seccio(doc, 15, 167.5, "Recepció per l'empresa de manteniment");
-        casella(doc, 15, 169.5, 120, 13, 'Rebut per (nom o codi) *', rec.nom);
-        casella(doc, 135, 169.5, 47, 13, 'Data de recepció *', rec.data ? dataCat(rec.data) : '');
-        casella(doc, 182, 169.5, 100, 13, 'Signatura de qui rep *', '');
-        if (rec.signatura) signatura(doc, 200, 171.5, 60, 10.5, rec.signatura);
+        // v2.0.1: signen qui entrega (el nostre personal) i qui recull (empresa de manteniment)
+        const ent = a.entrega || {};
+        seccio(doc, 15, 167.5, 'Entrega i recepció');
+        casella(doc, 15, 169.5, 62, 13, 'Entrega · nom / codi', ent.nom);
+        casella(doc, 77, 169.5, 63, 13, 'Signatura de qui entrega', '');
+        if (ent.signatura) signatura(doc, 85, 171.5, 50, 10.5, ent.signatura);
+        casella(doc, 142, 169.5, 55, 13, 'Rebut per (nom) *', rec.nom);
+        casella(doc, 197, 169.5, 28, 13, 'Data de recepció *', rec.data ? dataCat(rec.data) : '');
+        casella(doc, 225, 169.5, 57, 13, 'Signatura de qui rep *', '');
+        if (rec.signatura) signatura(doc, 230, 171.5, 48, 10.5, rec.signatura);
       } else {
         doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(NEGRE);
         doc.text('Continua al full següent ›', DRE, 157, { align: 'right' });
@@ -2511,7 +2517,7 @@ const SIG = {
       <dt>Preparat per</dt><dd>${esc(a.autor)}</dd>`;
     $('#sigAjuda').textContent = this.tipus === 'air'
       ? `Signen qui entrega (CERA: nom o codi) i qui recull (${CR.prov()}). En enviar-lo, el PDF signat substitueix la petició i s'envia als correus d'albarans de la regió i al Telegram.`
-      : "Signa qui recull els extintors (nom o codi). En enviar-lo, el PDF signat substitueix la petició i s'envia als correus d'albarans de la regió i al Telegram.";
+      : `Signen qui entrega (nom o codi) i qui recull els extintors (${CR.provExt()}). En enviar-lo, el PDF signat substitueix la petició i s'envia als correus d'albarans de la regió i al Telegram.`;
     this.pintarEquips(); this.pintarSign();
     mostrarVista('v-signa1');
   },
@@ -2527,7 +2533,7 @@ const SIG = {
     $('#sigTitolEq').textContent = `Equips que s'entreguen (${ll.length})${this.tipus === 'air' ? ': ' + AIR.textTotals(ll) : ''}`;
   },
   pintarSign() {
-    const parts = this.tipus === 'air' ? [['entrega', 'Entrega (CERA) · nom / codi'], ['rep', `Rep (${CR.prov()}) · nom`]] : [['rep', 'Rebut per (nom o codi)']];
+    const parts = this.tipus === 'air' ? [['entrega', 'Entrega (CERA) · nom / codi'], ['rep', `Rep (${CR.prov()}) · nom`]] : [['entrega', 'Entrega · nom / codi'], ['rep', `Rep (${CR.provExt()}) · nom`]];
     $('#sigSign').innerHTML = parts.map(([k, t]) => `
       <div class="sign">
         <label class="camp" style="margin-bottom:6px"><span>${esc(t)}</span><input data-sgnom="${k}" value="${esc(this.sign[k].nom)}"></label>
@@ -2540,7 +2546,7 @@ const SIG = {
     const s = this.sign, a = this.actual, nom = k => (s[k].nom || '').trim();
     const sign = paper ? { entrega: { nom: '', img: '' }, rep: { nom: '', img: '' } } : { entrega: { ...s.entrega, nom: nom('entrega') }, rep: { ...s.rep, nom: nom('rep') } };
     const r = { ...a, regioNom: NOMS_REGIO[a.regio] || a.regio, signatures: sign, entregat: true };
-    if (this.tipus === 'ext' && !paper) r.recepcio = { nom: sign.rep.nom, data: avui(), signatura: sign.rep.img };
+    if (this.tipus === 'ext' && !paper) { r.recepcio = { nom: sign.rep.nom, data: avui(), signatura: sign.rep.img }; r.entrega = { nom: sign.entrega.nom, signatura: sign.entrega.img }; }
     return r;
   },
   pdf(paper) {
@@ -2553,7 +2559,7 @@ const SIG = {
     const s = this.sign, ll = this.llistaEq();
     if (!ll.length) { avisar("No queda cap equip. Si no s'entrega res, anul·leu la petició des de «Eliminar / anul·lar»."); return false; }
     if (paper) return true;
-    const ks = this.tipus === 'air' ? ['entrega', 'rep'] : ['rep'];
+    const ks = ['entrega', 'rep'];
     if (!ks.some(k => s[k].img)) { avisar('Encara no hi ha cap signatura.'); return false; }
     for (const k of ks) if (s[k].img && !s[k].nom.trim()) { avisar(`Falta el nom (o el codi) de qui signa${ks.length > 1 ? (k === 'entrega' ? ' (entrega)' : ' (rep)') : ''}.`); return false; }
     if (ks.length > 1 && !(s.entrega.img && s.rep.img) && !confirm(`Només hi ha la signatura de ${s.entrega.img ? 'qui entrega' : 'qui rep'}. Voleu enviar-lo igualment?`)) return false;
