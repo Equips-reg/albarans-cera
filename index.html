@@ -340,11 +340,11 @@
       <p class="ajuda" style="margin-top:0">Correus de la regió, telèfons donats d'alta i data del catàleg. Cal la contrasenya de la regió.</p>
       <div class="fila" style="margin-top:8px"><input id="clauRegio" type="password" placeholder="Contrasenya de la regió" autocomplete="off"><button id="obrirRegio" class="boto">Obrir</button></div>
       <h2 style="margin-top:18px">Administrador general</h2>
-      <p class="ajuda" style="margin-top:0">Totes les regions, correus dels parcs, proveïdors i CERA.</p>
+      <p class="ajuda" style="margin-top:0">Totes les regions, correus dels parcs, proveïdors, CERA i contrasenyes.</p>
       <div class="fila" style="margin-top:8px"><input id="clauAdmin" type="password" placeholder="Contrasenya de l'administrador" autocomplete="off"><button id="obrirAdmin" class="boto">Obrir</button></div>
     </div>
     <div id="cfgPanell" hidden></div>
-    <p class="ajuda" style="text-align:center">Albarans CERA · v2.1.0 (prova)</p>
+    <p class="ajuda" style="text-align:center">Albarans CERA · v2.1.1 (prova)</p>
   </section>
 </main>
 
@@ -3269,6 +3269,13 @@ const GES = {
         <p class="ajuda" style="margin-top:0">Adreces a les quals s'envia cada document de la regió. El treballador no les tria.</p>
         ${correus.map(grup).join('')}</div>
       ${admin ? `<div class="targeta"><h2>CERA i proveïdors</h2>${altres.map(grup).join('')}</div>
+      <div class="targeta"><h2>Contrasenyes</h2>
+        <p class="ajuda" style="margin-top:0">Contrasenyes de cada regió (registre de telèfons i responsable de regió) i de l'administrador general.
+          Canviar-ne una no dona de baixa els telèfons ja registrats. Com a mínim ${r.minContrasenya || 6} caràcters, sense espais i totes diferents.</p>
+        <table class="taula-cfg">${(r.contrasenyes || []).map(c => `<tr><td><b>${esc(c.codi === 'admin' ? 'Administrador' : c.codi)}</b><br><small>${esc(c.nom)}</small></td>
+          <td><div class="fila"><input type="password" data-clau="${esc(c.codi)}" value="${esc(c.clau)}" autocomplete="off" autocapitalize="off">
+          <button type="button" class="ico" data-veureclau="${esc(c.codi)}" title="Mostrar">👁</button></div></td></tr>`).join('')}</table>
+        <button id="gesDesarClaus" class="boto ample" style="margin-top:10px">Desar les contrasenyes</button></div>
       <div class="targeta"><h2>Correus dels parcs (${r.parcs.length})</h2>
         <table class="taula-cfg">${r.parcs.map((p, i) => `<tr><td><b>${esc(p.nom)}</b><br><small>${esc(p.sigla)}</small></td>
           <td><input type="email" data-parc="${i}" value="${esc(p.correu)}" autocomplete="off"></td></tr>`).join('')}</table></div>` : ''}
@@ -3276,6 +3283,32 @@ const GES = {
       <p class="ajuda">Cada canvi queda registrat a la pestanya «Canvis de configuració» del full.</p>
       <button id="gesSortir" class="boto ample" style="margin-top:8px">Sortir</button>
       ${admin ? '<button id="gesReregistrar" class="boto ample" style="margin-top:8px">Esborrar el registre d\'aquest telèfon</button>' : ''}`;
+  },
+  // v2.1.1 · contrasenyes (només l'administrador general)
+  async desarClaus() {
+    const claus = {}, min = this.dades.minContrasenya || 6, err = [], abans = {};
+    (this.dades.contrasenyes || []).forEach(c => { abans[c.codi] = c.clau; });
+    document.querySelectorAll('#cfgPanell [data-clau]').forEach(el => {
+      const k = el.dataset.clau, v = el.value.trim(), nom = k === 'admin' ? 'Administrador' : k;
+      claus[k] = v;
+      if (v === (abans[k] || '')) return;   // només es validen les que canvien
+      if (v.length < min) err.push(`${nom}: com a mínim ${min} caràcters.`);
+      if (/\s/.test(v)) err.push(`${nom}: sense espais.`);
+    });
+    const vals = Object.values(claus), rep = Object.keys(claus).filter(k => claus[k] && vals.filter(x => x === claus[k]).length > 1);
+    if (rep.length) err.push(`No hi pot haver dues contrasenyes iguals (${rep.join(', ')}).`);
+    if (err.length) { avisar(err.join('\n')); return; }
+    const canviades = (this.dades.contrasenyes || []).filter(c => claus[c.codi] !== c.clau).map(c => c.codi === 'admin' ? "l'administrador general" : c.codi);
+    if (!canviades.length) { toast('No hi havia cap canvi'); return; }
+    if (!confirm(`Es canviarà la contrasenya de: ${canviades.join(', ')}.\n\nEls telèfons ja registrats continuaran funcionant. Continuar?`)) return;
+    const b = $('#gesDesarClaus'); b.disabled = true;
+    try {
+      const r = await Servei.gestio({ ...this.sessio, op: 'contrasenyes', contrasenyes: claus });
+      if (r.admin) this.sessio.contrasenya = claus.admin;
+      toast(`✓ Contrasenyes desades (${r.canvis})`);
+      await this.obrir(this.sessio.rol, this.sessio.contrasenya, this.sessio.regio);
+    } catch (e) { avisar("No s'han pogut desar: " + missatgeError(e)); }
+    finally { b.disabled = false; }
   },
   async desar() {
     const config = {};
@@ -3301,6 +3334,9 @@ $('#obrirAdmin').addEventListener('click', () => { const v = $('#clauAdmin').val
 $('#cfgPanell').addEventListener('change', e => { if (e.target.id === 'gesRegio') GES.obrir('admin', GES.sessio.contrasenya, e.target.value); });
 $('#cfgPanell').addEventListener('click', async e => {
   if (e.target.id === 'gesDesar') GES.desar();
+  const ull = e.target.closest('[data-veureclau]');
+  if (ull) { const inp = document.querySelector(`#cfgPanell [data-clau="${ull.dataset.veureclau}"]`); inp.type = inp.type === 'password' ? 'text' : 'password'; }
+  if (e.target.id === 'gesDesarClaus') GES.desarClaus();
   if (e.target.id === 'gesSortir') pintarConfig();
   if (e.target.id === 'gesReregistrar') {
     const pend = (await BD.tots()).filter(a => a.sync === 'pendent').length;
